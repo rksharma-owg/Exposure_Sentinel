@@ -1,0 +1,75 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: exposure-sentinel
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: dehashed-api-key
+  namespace: exposure-sentinel
+type: Opaque
+stringData:
+  dehashed_api_key: REPLACE_WITH_REAL_KEY
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: sentinel-config
+  namespace: exposure-sentinel
+type: Opaque
+stringData:
+  EXPOSURE_SENTINEL_MASTER_KEK: REPLACE_WITH_REAL_KEK
+  EXPOSURE_SENTINEL_JWT_SECRET: REPLACE_WITH_LONG_RANDOM_SECRET
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: exposure-sentinel-backend
+  namespace: exposure-sentinel
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: exposure-sentinel-backend }
+  template:
+    metadata:
+      labels: { app: exposure-sentinel-backend }
+    spec:
+      containers:
+        - name: backend
+          image: your-registry/exposure-sentinel:1.0.0
+          ports: [{ containerPort: 8000 }]
+          envFrom:
+            - secretRef: { name: sentinel-config }
+          env:
+            - name: EXPOSURE_SENTINEL_SECRETS_BACKEND
+              value: k8s_secret
+            - name: EXPOSURE_SENTINEL_DATABASE_URL
+              value: postgresql+asyncpg://sentinel:sentinel@postgres:5432/sentinel
+            - name: EXPOSURE_SENTINEL_REDIS_URL
+              value: redis://redis:6379/0
+          volumeMounts:
+            - name: dehashed-key
+              mountPath: /etc/secrets
+              readOnly: true
+          readinessProbe:
+            httpGet: { path: /readyz, port: 8000 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8000 }
+            initialDelaySeconds: 30
+            periodSeconds: 30
+      volumes:
+        - name: dehashed-key
+          secret:
+            secretName: dehashed-api-key
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: exposure-sentinel-backend
+  namespace: exposure-sentinel
+spec:
+  selector: { app: exposure-sentinel-backend }
+  ports: [{ port: 80, targetPort: 8000 }]

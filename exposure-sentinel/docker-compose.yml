@@ -1,0 +1,94 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sentinel
+      POSTGRES_PASSWORD: sentinel
+      POSTGRES_DB: sentinel
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sentinel"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  backend:
+    build: ./backend
+    environment:
+      EXPOSURE_SENTINEL_ENVIRONMENT: production
+      EXPOSURE_SENTINEL_DATABASE_URL: postgresql+asyncpg://sentinel:sentinel@postgres:5432/sentinel
+      EXPOSURE_SENTINEL_REDIS_URL: redis://redis:6379/0
+      EXPOSURE_SENTINEL_CELERY_BROKER_URL: redis://redis:6379/1
+      EXPOSURE_SENTINEL_CELERY_RESULT_BACKEND: redis://redis:6379/2
+      # Production: MUST supply a master KEK and choose a real secrets backend.
+      EXPOSURE_SENTINEL_MASTER_KEK: ${EXPOSURE_SENTINEL_MASTER_KEK:?must set master KEK}
+      EXPOSURE_SENTINEL_SECRETS_BACKEND: ${EXPOSURE_SENTINEL_SECRETS_BACKEND:-local_encrypted}
+      EXPOSURE_SENTINEL_LOCAL_SECRETS_PATH: /var/lib/exposure-sentinel/secrets.enc
+      EXPOSURE_SENTINEL_JWT_SECRET: ${EXPOSURE_SENTINEL_JWT_SECRET:?must set jwt secret}
+      EXPOSURE_SENTINEL_FAIL_CLOSED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    volumes:
+      - secrets_data:/var/lib/exposure-sentinel
+    ports:
+      - "8000:8000"
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  worker:
+    build: ./backend
+    command: celery -A app.workers.tasks.celery_app worker --loglevel=info
+    environment:
+      EXPOSURE_SENTINEL_ENVIRONMENT: production
+      EXPOSURE_SENTINEL_DATABASE_URL: postgresql+asyncpg://sentinel:sentinel@postgres:5432/sentinel
+      EXPOSURE_SENTINEL_REDIS_URL: redis://redis:6379/0
+      EXPOSURE_SENTINEL_CELERY_BROKER_URL: redis://redis:6379/1
+      EXPOSURE_SENTINEL_CELERY_RESULT_BACKEND: redis://redis:6379/2
+      EXPOSURE_SENTINEL_MASTER_KEK: ${EXPOSURE_SENTINEL_MASTER_KEK:?must set master KEK}
+      EXPOSURE_SENTINEL_SECRETS_BACKEND: ${EXPOSURE_SENTINEL_SECRETS_BACKEND:-local_encrypted}
+      EXPOSURE_SENTINEL_JWT_SECRET: ${EXPOSURE_SENTINEL_JWT_SECRET:?must set jwt secret}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    volumes:
+      - secrets_data:/var/lib/exposure-sentinel
+
+  beat:
+    build: ./backend
+    command: celery -A app.workers.tasks.celery_app beat --loglevel=info
+    environment:
+      EXPOSURE_SENTINEL_ENVIRONMENT: production
+      EXPOSURE_SENTINEL_DATABASE_URL: postgresql+asyncpg://sentinel:sentinel@postgres:5432/2
+      EXPOSURE_SENTINEL_REDIS_URL: redis://redis:6379/0
+      EXPOSURE_SENTINEL_CELERY_BROKER_URL: redis://redis:6379/1
+      EXPOSURE_SENTINEL_CELERY_RESULT_BACKEND: redis://redis:6379/2
+      EXPOSURE_SENTINEL_MASTER_KEK: ${EXPOSURE_SENTINEL_MASTER_KEK:?must set master KEK}
+      EXPOSURE_SENTINEL_SECRETS_BACKEND: ${EXPOSURE_SENTINEL_SECRETS_BACKEND:-local_encrypted}
+      EXPOSURE_SENTINEL_JWT_SECRET: ${EXPOSURE_SENTINEL_JWT_SECRET:?must set jwt secret}
+    depends_on:
+      - redis
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  secrets_data:
