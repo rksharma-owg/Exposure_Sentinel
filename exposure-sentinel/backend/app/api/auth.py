@@ -22,13 +22,12 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=F
 async def authenticate_user(
     session: AsyncSession, email: str, password: str
 ) -> Optional[User]:
-    from passlib.context import CryptContext
-    pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
+    import bcrypt
     user = await session.scalar(select(User).where(User.email == email.lower()))
     if not user or not user.is_active:
         return None
     try:
-        if not pwd.verify(password, user.password_hash):
+        if not bcrypt.checkpw(password.encode()[:72], user.password_hash.encode()):
             return None
     except Exception:  # noqa: BLE001
         return None

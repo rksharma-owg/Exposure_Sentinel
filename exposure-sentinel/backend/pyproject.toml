@@ -47,6 +47,10 @@ dependencies = [
     "azure-keyvault-secrets==4.9.0",
     "google-cloud-secret-manager==2.20.2",
     "hvac==2.3.0",
+    "reportlab==4.2.5",
+    "openpyxl==3.1.5",
+    "aiosqlite==0.20.0",
+    "python-dotenv==1.0.1",
 ]
 
 [project.optional-dependencies]
